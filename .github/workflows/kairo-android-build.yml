@@ -1,4 +1,4 @@
-name: Kairo Android - Build APK
+name: Kairo Android APK Build
 
 on:
   push:
@@ -11,92 +11,50 @@ permissions:
   contents: read
 
 concurrency:
-  group: kairo-android-build-${{ github.ref }}
+  group: kairo-apk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-debug:
-    name: Build debug APK
+  build:
+    name: Compile Kairo and package APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Configure Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Configure Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Set up Gradle
+      - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
+      - name: Validate Gradle wrapper
+        run: |
+          test -f gradle/wrapper/gradle-wrapper.jar
+          chmod +x ./gradlew
 
-      - name: Build debug APK
+      - name: Compile debug APK
         run: ./gradlew --no-daemon --stacktrace clean :app:assembleDebug
 
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: kairo-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
-
-  build-release:
-    name: Build signed release APK (when signing secrets exist)
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Restore signing keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      - name: Verify APK output
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/kairo-upload.jks"
-          test -s "$RUNNER_TEMP/kairo-upload.jks"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          sha256sum "$APK" | tee app-debug.apk.sha256
 
-      - name: Build signed release APK
-        env:
-          KEYSTORE_PATH: ${{ runner.temp }}/kairo-upload.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
-
-      - name: Upload signed release APK
+      - name: Upload APK and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: kairo-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: Kairo-Android-debug-APK
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 30
-
-  signing-not-configured:
-    name: Explain release signing setup
-    runs-on: ubuntu-latest
-    if: ${{ !(secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '') }}
-    steps:
-      - name: Release signing not configured
-        run: |
-          echo "::notice title=Release signing::Debug APK will be built. To enable signed release APKs, configure KEYSTORE_BASE64, STORE_PASSWORD and KEY_PASSWORD as repository Actions secrets."
