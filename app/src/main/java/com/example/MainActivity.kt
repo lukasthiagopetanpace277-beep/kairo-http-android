@@ -81,6 +81,7 @@ import com.example.ui.theme.KairoTheme
 import com.example.ui.viewmodel.KairoTab
 import com.example.ui.viewmodel.KairoViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
@@ -90,8 +91,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val context = LocalContext.current
-            var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+            // Firebase is optional at build time, but Firebase.auth throws when
+            // google-services.json was not supplied. Guard before touching Auth.
+            val firebaseConfigured = remember {
+                FirebaseApp.getApps(this@MainActivity).isNotEmpty()
+            }
+            if (!firebaseConfigured) {
+                KairoTheme(themeMode = ThemeMode.DARK) {
+                    FirebaseSetupRequiredScreen()
+                }
+            } else {
+                val context = LocalContext.current
+                var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
             DisposableEffect(Unit) {
                 val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -168,6 +179,34 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirebaseSetupRequiredScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Kairo",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "A configuração do Firebase não foi incluída nesta compilação. " +
+                    "Adicione o arquivo google-services.json correto ao workflow para ativar o login e os serviços em nuvem.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
         }
     }
 }
