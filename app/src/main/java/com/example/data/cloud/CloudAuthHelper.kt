@@ -10,7 +10,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -31,6 +30,19 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private fun resolveGoogleWebClientId(context: Context): String? {
+    // google-services.json is optional for CI builds. When supplied, the
+    // Google Services Gradle plugin generates this resource. Resolve it
+    // dynamically so builds without Firebase configuration still compile.
+    val resourceId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    if (resourceId == 0) return null
+    return context.getString(resourceId).takeIf { it.isNotBlank() }
 }
 
 private fun mapFirebaseAuthError(error: Exception): String {
@@ -75,9 +87,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveGoogleWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -123,9 +133,7 @@ fun onGoogleSignInClicked(
         onAuthError("Não foi possível iniciar o login com Google sem uma Activity ativa.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveGoogleWebClientId(context) ?: run {
         onAuthError("Configuração do Google Sign-In ausente (default_web_client_id).")
         return
     }
