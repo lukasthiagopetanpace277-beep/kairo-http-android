@@ -594,6 +594,36 @@ private fun SettingsTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (cloudProfileState) {
+                    is CloudProfileUiState.Unavailable -> {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Status4xx.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_firebase_unavailable_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Modo local (Firebase não configurado)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Status4xx
+                                )
+                                Text(
+                                    text = cloudProfileState.reason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Adicione o arquivo app/google-services.json e compile novamente para ativar login e sincronização na nuvem.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                     is CloudProfileUiState.Loading -> {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -886,25 +916,27 @@ private fun SettingsTab(
                     }
                 }
 
-                TextButton(
-                    onClick = { showDeleteConfirm = true },
-                    enabled = !isCloudBusy,
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .heightIn(min = 48.dp)
-                        .testTag("settings_delete_cloud_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Excluir dados da nuvem",
-                        color = MaterialTheme.colorScheme.error
-                    )
+                if (cloudProfileState !is CloudProfileUiState.Unavailable) {
+                    TextButton(
+                        onClick = { showDeleteConfirm = true },
+                        enabled = !isCloudBusy,
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_delete_cloud_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Excluir dados da nuvem",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }

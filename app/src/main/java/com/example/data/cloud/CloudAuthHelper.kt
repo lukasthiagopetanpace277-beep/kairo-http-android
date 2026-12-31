@@ -14,10 +14,8 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.auth
 import com.google.firebase.auth.userProfileChangeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,23 +24,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+private const val FIREBASE_UNAVAILABLE_MSG =
+    "Autenticação indisponível: a configuração do Firebase (app/google-services.json) não foi fornecida."
+
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
-}
-
-private fun resolveGoogleWebClientId(context: Context): String? {
-    // google-services.json is optional for CI builds. When supplied, the
-    // Google Services Gradle plugin generates this resource. Resolve it
-    // dynamically so builds without Firebase configuration still compile.
-    val resourceId = context.resources.getIdentifier(
-        "default_web_client_id",
-        "string",
-        context.packageName
-    )
-    if (resourceId == 0) return null
-    return context.getString(resourceId).takeIf { it.isNotBlank() }
 }
 
 private fun mapFirebaseAuthError(error: Exception): String {
@@ -71,6 +59,7 @@ private fun mapFirebaseAuthError(error: Exception): String {
 
 /**
  * Silent auto sign-in using GetGoogleIdOption (one credential option per request for API 36).
+ * Safe no-op when Firebase or default_web_client_id is unavailable.
  */
 fun attemptAutoSignIn(
     context: Context,
@@ -79,7 +68,11 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    if (Firebase.auth.currentUser != null) {
+    val auth = FirebaseRuntime.getAuthOrNull(context) ?: run {
+        onUnauthenticated()
+        return
+    }
+    if (auth.currentUser != null) {
         onAuthSuccess()
         return
     }
@@ -87,7 +80,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = resolveGoogleWebClientId(context) ?: run {
+    val clientId = FirebaseRuntime.resolveGoogleWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -105,7 +98,7 @@ fun attemptAutoSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -120,6 +113,7 @@ fun attemptAutoSignIn(
 
 /**
  * Interactive Google Sign-In using GetSignInWithGoogleOption (one credential option per request).
+ * Validates FirebaseApp initialization and default_web_client_id availability first.
  */
 fun onGoogleSignInClicked(
     context: Context,
@@ -129,12 +123,18 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
+    val auth = FirebaseRuntime.getAuthOrNull(context) ?: run {
+        onAuthError(FIREBASE_UNAVAILABLE_MSG)
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Não foi possível iniciar o login com Google sem uma Activity ativa.")
         return
     }
-    val clientId = resolveGoogleWebClientId(context) ?: run {
-        onAuthError("Configuração do Google Sign-In ausente (default_web_client_id).")
+    val clientId = FirebaseRuntime.resolveGoogleWebClientId(context) ?: run {
+        onAuthError(
+            "Login com Google indisponível: recurso default_web_client_id ausente no arquivo app/google-services.json."
+        )
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -147,7 +147,7 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
                 onAuthError("Tipo de credencial inesperado retornado pelo Google.")
@@ -168,12 +168,17 @@ fun onGoogleSignInClicked(
  * Real Firebase Auth Email/Password sign-in (requires Email/Password enabled in Firebase Console).
  */
 fun signInWithEmailPassword(
+    context: Context,
     email: String,
     password: String,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope
 ) {
+    val auth = FirebaseRuntime.getAuthOrNull(context) ?: run {
+        onAuthError(FIREBASE_UNAVAILABLE_MSG)
+        return
+    }
     val cleanEmail = email.trim()
     if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
         onAuthError("Informe um e-mail válido.")
@@ -185,7 +190,7 @@ fun signInWithEmailPassword(
     }
     scope.launch {
         try {
-            Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
+            auth.signInWithEmailAndPassword(cleanEmail, password).await()
             onAuthSuccess()
         } catch (e: CancellationException) {
             throw e
@@ -209,6 +214,7 @@ fun consumePendingSignupDisplayName(): String? {
  * Real Firebase Auth Email/Password sign-up (requires Email/Password enabled in Firebase Console).
  */
 fun signUpWithEmailPassword(
+    context: Context,
     name: String,
     email: String,
     password: String,
@@ -217,6 +223,10 @@ fun signUpWithEmailPassword(
     onAuthError: (String) -> Unit,
     scope: CoroutineScope
 ) {
+    val auth = FirebaseRuntime.getAuthOrNull(context) ?: run {
+        onAuthError(FIREBASE_UNAVAILABLE_MSG)
+        return
+    }
     val cleanName = name.trim()
     val cleanEmail = email.trim()
     if (cleanName.length < 2) {
@@ -238,7 +248,7 @@ fun signUpWithEmailPassword(
     scope.launch {
         try {
             pendingSignupDisplayName = cleanName.take(100)
-            val result = Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+            val result = auth.createUserWithEmailAndPassword(cleanEmail, password).await()
             val user = result.user
             if (user != null) {
                 try {
@@ -268,11 +278,16 @@ fun signUpWithEmailPassword(
  * Sends a Firebase password reset email.
  */
 fun sendPasswordResetEmail(
+    context: Context,
     email: String,
     onSent: (String) -> Unit,
     onError: (String) -> Unit,
     scope: CoroutineScope
 ) {
+    val auth = FirebaseRuntime.getAuthOrNull(context) ?: run {
+        onError(FIREBASE_UNAVAILABLE_MSG)
+        return
+    }
     val cleanEmail = email.trim()
     if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
         onError("Digite seu e-mail no campo acima para receber o link de redefinição.")
@@ -280,7 +295,7 @@ fun sendPasswordResetEmail(
     }
     scope.launch {
         try {
-            Firebase.auth.sendPasswordResetEmail(cleanEmail).await()
+            auth.sendPasswordResetEmail(cleanEmail).await()
             onSent("E-mail de redefinição enviado para $cleanEmail.")
         } catch (e: CancellationException) {
             throw e
@@ -293,6 +308,7 @@ fun sendPasswordResetEmail(
 
 /**
  * Safe sign-out: clears Credential Manager state and signs out inside NonCancellable.
+ * Safe no-op on FirebaseAuth when Firebase is unavailable.
  */
 fun signOutFromCloud(
     credentialManager: CredentialManager,
@@ -308,7 +324,7 @@ fun signOutFromCloud(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                runCatching { FirebaseRuntime.getAuthOrNull()?.signOut() }
                 onSignOutComplete()
             }
         }

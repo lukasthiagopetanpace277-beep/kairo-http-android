@@ -61,6 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.cloud.CloudAccountRepository
+import com.example.data.cloud.FirebaseConfigStatus
+import com.example.data.cloud.FirebaseRuntime
 import com.example.data.cloud.signOutFromCloud
 import com.example.data.local.FindingEntity
 import com.example.data.local.HttpEntryEntity
@@ -80,10 +83,7 @@ import com.example.ui.screens.SitemapScreen
 import com.example.ui.theme.KairoTheme
 import com.example.ui.viewmodel.KairoTab
 import com.example.ui.viewmodel.KairoViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
 
@@ -91,29 +91,43 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            // Firebase is optional at build time, but Firebase.auth throws when
-            // google-services.json was not supplied. Guard before touching Auth.
-            val firebaseConfigured = remember {
-                FirebaseApp.getApps(this@MainActivity).isNotEmpty()
+            val context = LocalContext.current
+            val firebaseStatus = remember(context) {
+                FirebaseRuntime.initialize(context.applicationContext)
             }
-            if (!firebaseConfigured) {
-                KairoTheme(themeMode = ThemeMode.DARK) {
-                    FirebaseSetupRequiredScreen()
-                }
-            } else {
-                val context = LocalContext.current
-                var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+            var currentUser by remember(firebaseStatus) {
+                mutableStateOf(
+                    if (firebaseStatus is FirebaseConfigStatus.Ready) {
+                        FirebaseRuntime.getCurrentUserOrNull(context.applicationContext)
+                    } else {
+                        null
+                    }
+                )
+            }
+            var useLocalMode by remember { mutableStateOf(false) }
 
-            DisposableEffect(Unit) {
-                val listener = FirebaseAuth.AuthStateListener { auth ->
-                    currentUser = auth.currentUser
+            DisposableEffect(firebaseStatus) {
+                val auth = if (firebaseStatus is FirebaseConfigStatus.Ready) {
+                    FirebaseRuntime.getAuthOrNull(context.applicationContext)
+                } else {
+                    null
                 }
-                Firebase.auth.addAuthStateListener(listener)
-                onDispose { Firebase.auth.removeAuthStateListener(listener) }
+                if (auth == null) {
+                    onDispose {}
+                } else {
+                    val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                        currentUser = firebaseAuth.currentUser
+                        if (firebaseAuth.currentUser != null) {
+                            useLocalMode = false
+                        }
+                    }
+                    auth.addAuthStateListener(listener)
+                    onDispose { auth.removeAuthStateListener(listener) }
+                }
             }
 
             val user = currentUser
-            if (user == null) {
+            if (user == null && !useLocalMode) {
                 DisposableEffect(Unit) {
                     enableEdgeToEdge(
                         statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -123,15 +137,21 @@ class MainActivity : ComponentActivity() {
                 }
                 KairoTheme(themeMode = ThemeMode.DARK) {
                     CloudAuthScreen(
-                        onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                        firebaseStatus = firebaseStatus,
+                        onAuthSuccess = {
+                            currentUser = FirebaseRuntime.getCurrentUserOrNull(context.applicationContext)
+                        },
+                        onContinueWithoutCloud = {
+                            useLocalMode = true
+                        }
                     )
                 }
             } else {
-                val uid = user.uid
-                key(uid) {
+                val scopeKey = user?.uid ?: CloudAccountRepository.LOCAL_SCOPE_UID
+                key(scopeKey) {
                     val viewModel: KairoViewModel = viewModel(
-                        key = uid,
-                        factory = KairoViewModel.provideFactory(context, uid)
+                        key = scopeKey,
+                        factory = KairoViewModel.provideFactory(context, scopeKey)
                     )
                     val settings by viewModel.settings.collectAsStateWithLifecycle()
                     val isDark = when (settings.themeMode) {
@@ -162,51 +182,37 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val scope = rememberCoroutineScope()
-                    val credentialManager = remember(context) { CredentialManager.create(context) }
+                    val credentialManager = remember(context) {
+                        runCatching { CredentialManager.create(context) }.getOrNull()
+                    }
 
                     KairoTheme(themeMode = settings.themeMode) {
                         KairoApp(
                             viewModel = viewModel,
                             onCloudSignOut = {
-                                signOutFromCloud(
-                                    credentialManager = credentialManager,
-                                    scope = scope,
-                                    onBeforeSignOut = viewModel::prepareForSignOut,
-                                    onSignOutComplete = { currentUser = null }
-                                )
+                                if (user != null && credentialManager != null) {
+                                    signOutFromCloud(
+                                        credentialManager = credentialManager,
+                                        scope = scope,
+                                        onBeforeSignOut = viewModel::prepareForSignOut,
+                                        onSignOutComplete = {
+                                            currentUser = null
+                                            useLocalMode = false
+                                        }
+                                    )
+                                } else {
+                                    viewModel.prepareForSignOut()
+                                    if (user != null) {
+                                        runCatching { FirebaseRuntime.getAuthOrNull()?.signOut() }
+                                    }
+                                    currentUser = null
+                                    useLocalMode = false
+                                }
                             }
                         )
                     }
                 }
             }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FirebaseSetupRequiredScreen() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        androidx.compose.foundation.layout.Column(
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "Kairo",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "A configuração do Firebase não foi incluída nesta compilação. " +
-                    "Adicione o arquivo google-services.json correto ao workflow para ativar o login e os serviços em nuvem.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
         }
     }
 }

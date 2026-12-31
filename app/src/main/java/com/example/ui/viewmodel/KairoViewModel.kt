@@ -9,6 +9,8 @@ import com.example.data.bridge.LocalBridgeState
 import com.example.data.cloud.CloudAccountRepository
 import com.example.data.cloud.CloudAuditLog
 import com.example.data.cloud.CloudUserProfile
+import com.example.data.cloud.FirebaseConfigStatus
+import com.example.data.cloud.FirebaseRuntime
 import com.example.data.local.FindingEntity
 import com.example.data.local.HttpEntryEntity
 import com.example.data.local.KairoDatabase
@@ -87,6 +89,7 @@ sealed class CloudProfileUiState {
     data object Loading : CloudProfileUiState()
     data class Success(val profile: CloudUserProfile) : CloudProfileUiState()
     data class Error(val message: String) : CloudProfileUiState()
+    data class Unavailable(val reason: String) : CloudProfileUiState()
 }
 
 data class HistoryUiState(
@@ -150,6 +153,15 @@ class KairoViewModel(
     private val _isCloudBusy = MutableStateFlow(false)
     val isCloudBusy: StateFlow<Boolean> = _isCloudBusy.asStateFlow()
 
+    val isCloudMode: Boolean =
+        cloudUserId.isNotBlank() &&
+            cloudUserId != CloudAccountRepository.LOCAL_SCOPE_UID &&
+            cloudAccountRepository.isCloudAvailable
+
+    private val unavailableReason: String =
+        (FirebaseRuntime.getStatus() as? FirebaseConfigStatus.Unavailable)?.reason
+            ?: "Configuração do Firebase (app/google-services.json) ausente ou incompleta."
+
     init {
         val db = KairoDatabase.getInstance(appContext)
         val accountVault = AccountVaultCrypto(appContext)
@@ -179,13 +191,15 @@ class KairoViewModel(
             _accountProtection.value = report
         }
         viewModelScope.launch {
-            if (cloudUserId.isNotBlank()) {
-                val localPair = runCatching {
-                    cloudAccountRepository.getOrCreateSealedBridgeToken(cloudUserId)
-                }.getOrNull()
-                if (localPair != null) {
-                    _bridgeToken.value = localPair.first
-                }
+            val tokenScope = if (isCloudMode) cloudUserId else CloudAccountRepository.LOCAL_SCOPE_UID
+            val localPair = runCatching {
+                cloudAccountRepository.getOrCreateSealedBridgeToken(tokenScope)
+            }.getOrNull()
+            if (localPair != null) {
+                _bridgeToken.value = localPair.first
+            }
+
+            if (isCloudMode) {
                 val result = cloudAccountRepository.ensureCloudProfileAndRecordSignIn()
                 result.onSuccess { token ->
                     _bridgeToken.value = token
@@ -199,41 +213,49 @@ class KairoViewModel(
         }
     }
 
-    val cloudProfileState: StateFlow<CloudProfileUiState> = cloudAccountRepository
-        .observeProfile(cloudUserId)
-        .map<CloudUserProfile?, CloudProfileUiState> { profile ->
-            if (profile != null) {
-                CloudProfileUiState.Success(profile)
-            } else {
-                val err = _cloudSyncError.value
-                if (err != null) CloudProfileUiState.Error(err) else CloudProfileUiState.Loading
+    val cloudProfileState: StateFlow<CloudProfileUiState> = if (!isCloudMode) {
+        MutableStateFlow(CloudProfileUiState.Unavailable(unavailableReason)).asStateFlow()
+    } else {
+        cloudAccountRepository
+            .observeProfile(cloudUserId)
+            .map<CloudUserProfile?, CloudProfileUiState> { profile ->
+                if (profile != null) {
+                    CloudProfileUiState.Success(profile)
+                } else {
+                    val err = _cloudSyncError.value
+                    if (err != null) CloudProfileUiState.Error(err) else CloudProfileUiState.Loading
+                }
             }
-        }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            emit(
-                CloudProfileUiState.Error(
-                    firestoreError?.localizedMessage
-                        ?: error.localizedMessage
-                        ?: "Erro ao carregar perfil da nuvem."
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(
+                    CloudProfileUiState.Error(
+                        firestoreError?.localizedMessage
+                            ?: error.localizedMessage
+                            ?: "Erro ao carregar perfil da nuvem."
+                    )
                 )
-            )
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CloudProfileUiState.Loading)
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CloudProfileUiState.Loading)
+    }
 
-    val cloudAuditLogs: StateFlow<List<CloudAuditLog>> = cloudAccountRepository
-        .observeAuditLogs(cloudUserId)
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            emit(emptyList())
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val cloudAuditLogs: StateFlow<List<CloudAuditLog>> = if (!isCloudMode) {
+        MutableStateFlow(emptyList<CloudAuditLog>()).asStateFlow()
+    } else {
+        cloudAccountRepository
+            .observeAuditLogs(cloudUserId)
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
 
     private val wsCallback = object : WebSocketEventCallback {
         override fun onOpened(sessionId: Long, responseCode: Int) {
@@ -339,18 +361,17 @@ class KairoViewModel(
         viewModelScope.launch {
             val report = repository.detectAndProtectAllAccounts()
             _accountProtection.value = report
-            if (cloudUserId.isNotBlank()) {
-                runCatching { cloudAccountRepository.getOrCreateSealedBridgeToken(cloudUserId) }
-                    .onSuccess { (plain, _) -> _bridgeToken.value = plain }
-            }
+            val tokenScope = if (isCloudMode) cloudUserId else CloudAccountRepository.LOCAL_SCOPE_UID
+            runCatching { cloudAccountRepository.getOrCreateSealedBridgeToken(tokenScope) }
+                .onSuccess { (plain, _) -> _bridgeToken.value = plain }
             if (showFeedback) {
                 val msg = when {
                     report.integrityWarnings > 0 ->
                         "Verificação concluída: ${report.integrityWarnings} alerta(s) em contas legadas."
                     report.migratedAccounts > 0 ->
-                        "${report.migratedAccounts} conta(s) legada(s) protegida(s) + cofre da nuvem íntegro."
+                        "${report.migratedAccounts} conta(s) legada(s) protegida(s) + cofre íntegro."
                     else ->
-                        "Cofre AES-256-GCM (${report.hardwareLabel}) e token exclusivo da conta íntegros."
+                        "Cofre AES-256-GCM (${report.hardwareLabel}) e token exclusivo íntegros."
                 }
                 emitMessage(msg)
             }
@@ -358,6 +379,10 @@ class KairoViewModel(
     }
 
     fun retryCloudSync() {
+        if (!isCloudMode) {
+            emitMessage("Firebase não configurado neste build.")
+            return
+        }
         viewModelScope.launch {
             _isCloudBusy.value = true
             try {
@@ -378,6 +403,10 @@ class KairoViewModel(
     }
 
     fun updateCloudDisplayName(newName: String) {
+        if (!isCloudMode) {
+            emitMessage("Edição de perfil disponível apenas com Firebase configurado.")
+            return
+        }
         viewModelScope.launch {
             _isCloudBusy.value = true
             try {
@@ -391,6 +420,10 @@ class KairoViewModel(
     }
 
     fun deleteCloudAccountData(onDeleted: () -> Unit) {
+        if (!isCloudMode) {
+            onDeleted()
+            return
+        }
         viewModelScope.launch {
             _isCloudBusy.value = true
             try {
@@ -861,25 +894,22 @@ class KairoViewModel(
         val safePort = port.coerceIn(1024, 65535)
         viewModelScope.launch { repository.setBridgePort(safePort) }
         if (enable) {
-            if (cloudUserId.isBlank()) {
-                emitMessage("Entre com sua conta Google para ativar o bridge")
-                return
-            }
+            val tokenScope = if (isCloudMode) cloudUserId else CloudAccountRepository.LOCAL_SCOPE_UID
             viewModelScope.launch {
                 val activeToken = _bridgeToken.value.ifBlank {
                     runCatching {
-                        cloudAccountRepository.getOrCreateSealedBridgeToken(cloudUserId).first
+                        cloudAccountRepository.getOrCreateSealedBridgeToken(tokenScope).first
                     }.getOrDefault("").also {
                         _bridgeToken.value = it
                     }
                 }
                 if (activeToken.isBlank()) {
-                    emitMessage("Token exclusivo desta conta indisponível. Verifique o cofre.")
+                    emitMessage("Token exclusivo indisponível. Verifique o cofre.")
                     return@launch
                 }
                 localBridgeServer.start(safePort)
                 if (localBridgeServer.state.value.isRunning) {
-                    emitMessage("Bridge ativo em 127.0.0.1:$safePort com o token desta conta")
+                    emitMessage("Bridge ativo em 127.0.0.1:$safePort com o token selado")
                 } else {
                     emitMessage(localBridgeServer.state.value.lastError ?: "Falha ao iniciar bridge")
                 }
@@ -891,14 +921,19 @@ class KairoViewModel(
     }
 
     fun rotateBridgeToken() {
-        if (cloudUserId.isBlank()) return
         viewModelScope.launch {
-            val res = cloudAccountRepository.rotateCloudBridgeToken()
-            res.onSuccess { newToken ->
-                _bridgeToken.value = newToken
-                emitMessage("Novo token exclusivo gerado, selado e sincronizado")
-            }.onFailure { err ->
-                emitMessage(err.localizedMessage ?: "Não foi possível rotacionar o token")
+            if (isCloudMode) {
+                val res = cloudAccountRepository.rotateCloudBridgeToken()
+                res.onSuccess { newToken ->
+                    _bridgeToken.value = newToken
+                    emitMessage("Novo token exclusivo gerado, selado e sincronizado")
+                }.onFailure { err ->
+                    emitMessage(err.localizedMessage ?: "Não foi possível rotacionar o token")
+                }
+            } else {
+                val fresh = cloudAccountRepository.rotateLocalBridgeToken()
+                _bridgeToken.value = fresh
+                emitMessage("Novo token local exclusivo gerado e selado")
             }
         }
     }
