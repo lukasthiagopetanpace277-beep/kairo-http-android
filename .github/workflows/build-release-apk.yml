@@ -94,38 +94,48 @@ jobs:
             echo "::warning::GOOGLE_SERVICES_JSON não configurado; o APK compilará, mas o Google Sign-In ficará indisponível até adicionar a configuração Firebase."
           fi
 
-      - name: Preparar ou gerar keystore de assinatura (alias upload)
+      - name: Validar e preparar keystore permanente (alias upload)
         env:
-          EXISTING_KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          EXISTING_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          EXISTING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
         run: |
+          set -euo pipefail
           KEYSTORE_PATH="${GITHUB_WORKSPACE}/my-upload-key.jks"
-          echo "KEYSTORE_PATH=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
 
-          if [ -n "$EXISTING_KEYSTORE_BASE64" ] && [ -n "$EXISTING_STORE_PASSWORD" ] && [ -n "$EXISTING_KEY_PASSWORD" ]; then
-            echo "Usando keystore persistente dos Secrets do repositório."
-            echo "$EXISTING_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
-            echo "STORE_PASSWORD=${EXISTING_STORE_PASSWORD}" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=${EXISTING_KEY_PASSWORD}" >> "$GITHUB_ENV"
-            echo "KEYSTORE_MODE=reutilizada" >> "$GITHUB_ENV"
-          else
-            echo "Gerando nova keystore de assinatura automaticamente."
-            GEN_PASS="$(openssl rand -hex 24)"
-            echo "::add-mask::${GEN_PASS}"
-            keytool -genkeypair -noprompt \
-              -keystore "$KEYSTORE_PATH" \
-              -alias upload \
-              -keyalg RSA \
-              -keysize 4096 \
-              -validity 10000 \
-              -storepass "$GEN_PASS" \
-              -keypass "$GEN_PASS" \
-              -dname "CN=Kairo, OU=Android, O=Kairo, L=Brasil, S=BR, C=BR"
-            echo "STORE_PASSWORD=${GEN_PASS}" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=${GEN_PASS}" >> "$GITHUB_ENV"
-            echo "KEYSTORE_MODE=gerada" >> "$GITHUB_ENV"
+          # Não gerar uma nova identidade: os três secrets são obrigatórios.
+          missing=()
+          [ -n "$KEYSTORE_BASE64" ] || missing+=("KEYSTORE_BASE64")
+          [ -n "$STORE_PASSWORD" ] || missing+=("STORE_PASSWORD")
+          [ -n "$KEY_PASSWORD" ] || missing+=("KEY_PASSWORD")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf '::error::Secrets obrigatórios ausentes: %s. Configure uma keystore permanente antes de executar o Release.\n' "${missing[*]}"
+            exit 1
           fi
+
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::KEYSTORE_BASE64 não produziu um arquivo de keystore válido."
+            exit 1
+          fi
+
+          # Confirma que o alias existe, contém chave privada e que as senhas abrem a keystore.
+          KEY_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias upload -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" 2>&1)" || {
+            echo "::error::Não foi possível abrir a keystore ou validar o alias upload. Verifique os secrets e o arquivo."
+            echo "$KEY_INFO"
+            exit 1
+          }
+          if ! grep -q "PrivateKeyEntry" <<< "$KEY_INFO"; then
+            echo "::error::O alias upload não contém uma PrivateKeyEntry."
+            exit 1
+          fi
+
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "KEYSTORE_MODE=persistente" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "Keystore permanente validada; alias upload contém chave privada."
 
       - name: Definir tag e nome da release
         env:
