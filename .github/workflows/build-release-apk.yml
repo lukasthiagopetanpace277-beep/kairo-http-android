@@ -1,0 +1,128 @@
+name: Build e Release APK (Kairo)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag da release (ex.: v1.0.0). Deixe vazio para gerar automaticamente."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Garantir permissão de execução no gradlew
+        run: chmod +x gradlew
+
+      - name: Preparar ou gerar keystore de assinatura (alias upload)
+        env:
+          EXISTING_KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          EXISTING_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          EXISTING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="${GITHUB_WORKSPACE}/my-upload-key.jks"
+          echo "KEYSTORE_PATH=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+
+          if [ -n "$EXISTING_KEYSTORE_BASE64" ] && [ -n "$EXISTING_STORE_PASSWORD" ] && [ -n "$EXISTING_KEY_PASSWORD" ]; then
+            echo "Usando keystore persistente dos Secrets do repositório."
+            echo "$EXISTING_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            echo "STORE_PASSWORD=${EXISTING_STORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${EXISTING_KEY_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEYSTORE_MODE=reutilizada" >> "$GITHUB_ENV"
+          else
+            echo "Gerando nova keystore de assinatura automaticamente."
+            GEN_PASS="$(openssl rand -hex 24)"
+            echo "::add-mask::${GEN_PASS}"
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_PATH" \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 4096 \
+              -validity 10000 \
+              -storepass "$GEN_PASS" \
+              -keypass "$GEN_PASS" \
+              -dname "CN=Kairo, OU=Android, O=Kairo, L=Brasil, S=BR, C=BR"
+            echo "STORE_PASSWORD=${GEN_PASS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${GEN_PASS}" >> "$GITHUB_ENV"
+            echo "KEYSTORE_MODE=gerada" >> "$GITHUB_ENV"
+          fi
+
+      - name: Definir tag e nome da release
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="v1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+
+      - name: Compilar APK Release assinado
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Preparar arquivo APK, checksum e fingerprints
+        run: |
+          RAW_APK="app/build/outputs/apk/release/app-release.apk"
+          OUT_APK="Kairo-${RELEASE_TAG}.apk"
+          cp "$RAW_APK" "$OUT_APK"
+          sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+
+          echo "OUT_APK=${OUT_APK}" >> "$GITHUB_ENV"
+
+          echo "### APK Assinado — Kairo ${RELEASE_TAG}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Arquivo:** \`${OUT_APK}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Keystore:** ${KEYSTORE_MODE}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "#### Fingerprints da assinatura (para Firebase / Google Sign-In)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          keytool -list -v \
+            -keystore "$KEYSTORE_PATH" \
+            -alias upload \
+            -storepass "$STORE_PASSWORD" \
+            | grep -E "SHA1:|SHA256:" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar APK na aba Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Kairo ${{ env.RELEASE_TAG }}
+          body: |
+            Build automático do APK assinado do Kairo (${{ env.RELEASE_TAG }}).
+
+            - **Pacote:** `com.aistudio.kairohttp.vxzqpm`
+            - **Assinatura:** ${{ env.KEYSTORE_MODE }} (alias `upload`, RSA 4096-bit)
+            - **Integridade:** confira o arquivo `.sha256` anexado.
+          files: |
+            ${{ env.OUT_APK }}
+            ${{ env.OUT_APK }}.sha256
+          generate_release_notes: true
+          make_latest: "true"
