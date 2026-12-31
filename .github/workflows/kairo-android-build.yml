@@ -32,6 +32,9 @@ jobs:
       - name: Configure Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Install required Android platform
+        run: sdkmanager --install "platforms;android-37" "platform-tools"
+
       - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4
 
