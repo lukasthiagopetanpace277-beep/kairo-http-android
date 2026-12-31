@@ -177,7 +177,15 @@ jobs:
         run: |
           RAW_APK="app/build/outputs/apk/release/app-release.apk"
           OUT_APK="Kairo-${RELEASE_TAG}.apk"
-          test -s "$RAW_APK"\n          cp "$RAW_APK" "$OUT_APK"\n          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"\n          test -x "$APKSIGNER"\n          "$APKSIGNER" verify --verbose "$OUT_APK"
+          set -euo pipefail
+          test -s "$RAW_APK"
+          cp "$RAW_APK" "$OUT_APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner was not found in Android build-tools"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose "$OUT_APK"
           sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
 
           echo "OUT_APK=${OUT_APK}" >> "$GITHUB_ENV"
