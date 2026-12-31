@@ -1,0 +1,98 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Cloud user account profile for Kairo, isolated per authenticated Google user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID (matches document ID and request.auth.uid)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name (1-100 characters)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email from Google Sign-In (PII, owner-only read access)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional profile avatar URL (max 1000 characters)."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user"],
+          "description": "Fixed client role ('user'); self-elevation is blocked by security rules."
+        },
+        "bridgeTokenEnc": {
+          "type": "string",
+          "description": "Optional device-bound AES-256-GCM encrypted bridge token envelope (never plaintext)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation (FieldValue.serverTimestamp(), immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update (FieldValue.serverTimestamp())."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of most recent sign-in (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "role",
+        "createdAt",
+        "updatedAt",
+        "lastLoginAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable per-user cloud security audit trail entry for account events.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "action": {
+          "type": "string",
+          "enum": ["ACCOUNT_CREATED", "SIGN_IN", "PROFILE_UPDATED", "TOKEN_ROTATED"],
+          "description": "Type of account security event."
+        },
+        "detail": {
+          "type": "string",
+          "description": "Short non-sensitive event description (max 200 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the event was recorded (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "action", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user's private cloud profile and encrypted bridge metadata."
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable cloud security audit logs scoped strictly to the owning user."
+    }
+  }
+}

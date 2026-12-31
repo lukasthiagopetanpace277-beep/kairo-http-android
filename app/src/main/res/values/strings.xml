@@ -1,0 +1,73 @@
+<resources>
+    <string name="app_name">Kairo</string>
+    <string name="app_subtitle">Bancada HTTP</string>
+
+    <!-- Navigation -->
+    <string name="nav_history">Histórico</string>
+    <string name="nav_replay">Replay</string>
+    <string name="nav_sitemap">Sitemap</string>
+    <string name="nav_convert">Converter</string>
+    <string name="nav_more">Mais</string>
+
+    <!-- History -->
+    <string name="history_title">Histórico HTTP</string>
+    <string name="history_httpql_hint">Filtro HTTPQL (ex: resp.code.gte:400)</string>
+    <string name="history_empty_title">Nenhuma requisição registrada</string>
+    <string name="history_empty_subtitle">Envie uma requisição real no Replay, importe um comando cURL ou teste um endpoint público autorizado.</string>
+    <string name="history_action_new_request">Nova requisição</string>
+    <string name="history_action_import_curl">Importar cURL</string>
+    <string name="history_filter_all">Todas</string>
+    <string name="history_filter_in_scope">No escopo</string>
+    <string name="history_filter_starred">Favoritas</string>
+    <string name="history_saved_filters">Filtros salvos</string>
+    <string name="history_clear_all">Limpar histórico</string>
+
+    <!-- Replay -->
+    <string name="replay_title">Replay</string>
+    <string name="replay_url_hint">https://api.exemplo.com/v1/status</string>
+    <string name="replay_send">Enviar</string>
+    <string name="replay_sending">Enviando…</string>
+    <string name="replay_new_tab">Nova aba</string>
+    <string name="replay_tab_headers">Cabeçalhos</string>
+    <string name="replay_tab_body">Corpo</string>
+    <string name="replay_tab_options">Opções</string>
+    <string name="replay_resp_pretty">Formatado</string>
+    <string name="replay_resp_raw">Bruto</string>
+    <string name="replay_resp_headers">Cabeçalhos</string>
+    <string name="replay_import_curl">Importar cURL</string>
+    <string name="replay_copy_curl">Copiar cURL</string>
+    <string name="replay_save_finding">Registrar achado</string>
+
+    <!-- Sitemap -->
+    <string name="sitemap_title">Sitemap</string>
+    <string name="sitemap_empty_title">Mapa de endpoints vazio</string>
+    <string name="sitemap_empty_subtitle">Conforme você executa requisições no Replay, o Kairo organiza automaticamente hosts, rotas e métodos aqui.</string>
+
+    <!-- Convert -->
+    <string name="convert_title">Conversor</string>
+    <string name="convert_input_label">Entrada</string>
+    <string name="convert_output_label">Saída</string>
+    <string name="convert_swap">Inverter</string>
+    <string name="convert_copy">Copiar</string>
+    <string name="convert_clear">Limpar</string>
+
+    <!-- More / Findings / Scope / Settings -->
+    <string name="more_title">Bancada</string>
+    <string name="more_tab_findings">Achados</string>
+    <string name="more_tab_scope">Escopo</string>
+    <string name="more_tab_settings">Ajustes</string>
+
+    <string name="findings_empty_title">Nenhum achado registrado</string>
+    <string name="findings_empty_subtitle">Anote observações de segurança, cabeçalhos ausentes ou comportamentos de API vinculados às suas requisições.</string>
+    <string name="findings_new">Novo achado</string>
+    <string name="findings_export">Exportar Markdown</string>
+
+    <string name="scope_empty_title">Sem regras de escopo</string>
+    <string name="scope_empty_subtitle">Defina hosts permitidos ou excluídos (ex: *.minhaapi.com) para filtrar o histórico rapidamente.</string>
+    <string name="scope_new">Nova regra</string>
+
+    <string name="settings_theme">Aparência</string>
+    <string name="settings_http_defaults">Cliente HTTP padrão</string>
+    <string name="settings_companion">Instância remota (opcional)</string>
+    <string name="settings_companion_note">Conecte-se a uma instância Caido própria via HTTPS para verificar conectividade. O token é criptografado via Android Keystore.</string>
+</resources>

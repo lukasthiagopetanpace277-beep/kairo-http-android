@@ -1,0 +1,6 @@
+{
+  "name": "Kairo",
+  "description": "Bancada móvel inspirada no Caido para inspeção HTTP, Replay, Sitemap, Conversor, Escopos e Notas de Auditoria.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
