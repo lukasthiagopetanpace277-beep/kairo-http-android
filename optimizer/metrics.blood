@@ -1,0 +1,121 @@
+namespace kairo_optimizer
+
+pub struct Snapshot {
+    pub startup_ms: u64,
+    pub memory_mb: u64,
+    pub apk_mb: u64,
+    pub dependency_count: u64,
+    pub resource_count: u64,
+    pub crash_count: u64,
+    pub jank_percent: u64,
+    pub cpu_percent: u64,
+    pub storage_free_mb: u64,
+}
+
+pub enum Severity {
+    Critical,
+    Warning,
+    Info,
+}
+
+pub struct Finding {
+    pub severity: Severity,
+    pub code: str,
+    pub message: str,
+    pub recommendation: str,
+}
+
+/// Evaluates supplied measurements. Thresholds are initial heuristics, not Android platform limits.
+pub fn analyze(snapshot: Snapshot) -> Vec<Finding> {
+    let findings: Vec<Finding> = []
+
+    if snapshot.startup_ms > 5000 {
+        findings.push(Finding {
+            severity: .Critical,
+            code: "STARTUP_SLOW",
+            message: "App startup exceeds 5 seconds.",
+            recommendation: "Trace cold start; defer nonessential initialization and inspect main-thread work.",
+        })
+    } else if snapshot.startup_ms > 2500 {
+        findings.push(Finding {
+            severity: .Warning,
+            code: "STARTUP_MODERATE",
+            message: "App startup exceeds 2.5 seconds.",
+            recommendation: "Measure startup phases and move optional work off the main thread.",
+        })
+    }
+
+    if snapshot.memory_mb > 512 {
+        findings.push(Finding {
+            severity: .Warning,
+            code: "MEMORY_HIGH",
+            message: "Measured app memory exceeds 512 MiB.",
+            recommendation: "Capture a heap profile and inspect retained objects, caches and large buffers.",
+        })
+    }
+
+    if snapshot.apk_mb > 100 {
+        findings.push(Finding {
+            severity: .Warning,
+            code: "APK_LARGE",
+            message: "APK size exceeds 100 MiB.",
+            recommendation: "Inspect APK Analyzer output, unused resources, native ABI splits and dependencies.",
+        })
+    }
+
+    if snapshot.dependency_count > 80 {
+        findings.push(Finding {
+            severity: .Info,
+            code: "DEPENDENCIES_MANY",
+            message: "Dependency count exceeds 80.",
+            recommendation: "Review the dependency graph for duplicates, unused libraries and oversized transitive dependencies.",
+        })
+    }
+
+    if snapshot.resource_count > 2500 {
+        findings.push(Finding {
+            severity: .Info,
+            code: "RESOURCES_MANY",
+            message: "Resource count exceeds 2,500.",
+            recommendation: "Inspect resource usage and remove only assets proven to be unused.",
+        })
+    }
+
+    if snapshot.crash_count > 0 {
+        findings.push(Finding {
+            severity: .Critical,
+            code: "CRASHES_RECORDED",
+            message: "Crash events were recorded during the measurement window.",
+            recommendation: "Inspect crash logs and reproduce the failure before applying performance changes.",
+        })
+    }
+
+    if snapshot.jank_percent > 10 {
+        findings.push(Finding {
+            severity: .Warning,
+            code: "UI_JANK",
+            message: "More than 10 percent of measured frames were janky.",
+            recommendation: "Profile frame rendering; reduce main-thread work, overdraw and expensive recompositions.",
+        })
+    }
+
+    if snapshot.cpu_percent > 85 {
+        findings.push(Finding {
+            severity: .Warning,
+            code: "CPU_HIGH",
+            message: "Measured CPU utilization exceeds 85 percent.",
+            recommendation: "Profile hot paths and background work; avoid terminating Android system processes.",
+        })
+    }
+
+    if snapshot.storage_free_mb < 512 {
+        findings.push(Finding {
+            severity: .Warning,
+            code: "STORAGE_LOW",
+            message: "Free storage is below 512 MiB.",
+            recommendation: "Report storage pressure and let the device owner choose what to remove; do not delete user files.",
+        })
+    }
+
+    findings
+}
