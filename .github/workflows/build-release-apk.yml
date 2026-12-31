@@ -121,7 +121,7 @@ jobs:
           fi
 
           # Confirma que o alias existe, contém chave privada e que as senhas abrem a keystore.
-          KEY_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias upload -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" 2>&1)" || {
+          KEY_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias upload -storepass "$STORE_PASSWORD" 2>&1)" || {
             echo "::error::Não foi possível abrir a keystore ou validar o alias upload. Verifique os secrets e o arquivo."
             echo "$KEY_INFO"
             exit 1
