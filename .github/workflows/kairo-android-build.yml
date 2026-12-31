@@ -85,9 +85,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ ! -s debug.keystore ]; then
+          mkdir -p app
+          if [ ! -s app/debug.keystore ]; then
             keytool -genkeypair -noprompt \
-              -keystore debug.keystore \
+              -keystore app/debug.keystore \
               -alias androiddebugkey \
               -keyalg RSA \
               -keysize 2048 \
@@ -96,7 +97,7 @@ jobs:
               -keypass android \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-          test -s debug.keystore
+          test -s app/debug.keystore
 
       - name: Compile debug APK
         run: ./gradlew --no-daemon --stacktrace clean :app:assembleDebug
