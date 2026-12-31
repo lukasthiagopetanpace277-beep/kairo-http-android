@@ -1,0 +1,46 @@
+namespace kairo_optimizer
+
+test "reports slow startup and high memory" {
+    let results = analyze(Snapshot {
+        startup_ms: 6000,
+        memory_mb: 700,
+        apk_mb: 40,
+        dependency_count: 20,
+        resource_count: 100,
+        crash_count: 0,
+        jank_percent: 2,
+        cpu_percent: 20,
+        storage_free_mb: 4096,
+    })
+    assert results.len() == 2
+}
+
+test "clean measurements produce no findings" {
+    let results = analyze(Snapshot {
+        startup_ms: 900,
+        memory_mb: 120,
+        apk_mb: 25,
+        dependency_count: 20,
+        resource_count: 100,
+        crash_count: 0,
+        jank_percent: 1,
+        cpu_percent: 15,
+        storage_free_mb: 8192,
+    })
+    assert results.is_empty()
+}
+
+test "reports crashes and UI jank" {
+    let results = analyze(Snapshot {
+        startup_ms: 1000,
+        memory_mb: 100,
+        apk_mb: 20,
+        dependency_count: 10,
+        resource_count: 100,
+        crash_count: 1,
+        jank_percent: 25,
+        cpu_percent: 10,
+        storage_free_mb: 5000,
+    })
+    assert results.len() == 2
+}
