@@ -85,6 +85,17 @@ jobs:
           fi
           echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
 
+      - name: Preparar .env a partir dos segredos do GitHub
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          : > .env
+          if [ -n "$GEMINI_API_KEY" ]; then
+            echo "GEMINI_API_KEY=${GEMINI_API_KEY}" >> .env
+          fi
+          # Fallback temporário apenas no runner para o secrets-gradle-plugin
+          [ -f .env.example ] || : > .env.example
+
       - name: Compilar APK Release assinado
         run: ./gradlew :app:assembleRelease --stacktrace
 
