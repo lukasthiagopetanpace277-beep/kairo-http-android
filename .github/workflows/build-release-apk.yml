@@ -1,4 +1,5 @@
 name: Build e Release APK (Kairo)
+run-name: Kairo Android APK — ${{ github.ref_name }} #${{ github.run_number }}
 
 on:
   push:
