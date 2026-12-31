@@ -29,36 +29,43 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK
+      # Do not request the obsolete SDK package named "tools".
+      - name: Configure Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Install required Android SDK packages
         shell: bash
         run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-
-          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          else
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
             SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
           fi
-
-          test -n "$SDKMANAGER" && test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" --install "platforms;android-37" "platform-tools"
+          test -n "$SDKMANAGER"
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-37"
+          test -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/platforms/android-37"
 
       - name: Configure Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Validate Gradle wrapper
+        shell: bash
         run: |
+          set -euo pipefail
           test -f gradle/wrapper/gradle-wrapper.jar
           chmod +x ./gradlew
+          ./gradlew --version
 
       - name: Compile debug APK
         run: ./gradlew --no-daemon --stacktrace clean :app:assembleDebug
 
       - name: Verify APK output
+        shell: bash
         run: |
+          set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           sha256sum "$APK" | tee app-debug.apk.sha256
