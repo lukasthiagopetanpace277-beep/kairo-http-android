@@ -60,29 +60,14 @@ jobs:
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "${SDK_DIR}/platform-tools" >> "$GITHUB_PATH"
 
-          # Aceita todas as licenças sem travar em SIGPIPE
+          # Aceita licenças e instala a plataforma exigida pelo app.
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="${SDK_DIR}" --licenses > /dev/null || true
           set -o pipefail
 
-          # Atualiza platform-tools e tenta instalar plataforma 37 (com fallback para o Gradle baixar se necessário)
-          "$SDKMANAGER" --sdk_root="${SDK_DIR}" "platform-tools" || true
-
-          PLATFORM_PKG="$("$SDKMANAGER" --sdk_root="${SDK_DIR}" --list 2>/dev/null | grep -oE 'platforms;android-37(\.[0-9]+)?' | sort -V | head -n 1 || true)"
-          if [ -n "$PLATFORM_PKG" ]; then
-            echo "Instalando ${PLATFORM_PKG}..."
-            "$SDKMANAGER" --sdk_root="${SDK_DIR}" "$PLATFORM_PKG" || true
-          else
-            echo "Plataforma android-37 não encontrada via listagem; Gradle tentará resolver."
-          fi
-
-          BUILD_TOOLS_PKG="$("$SDKMANAGER" --sdk_root="${SDK_DIR}" --list 2>/dev/null | grep -oE 'build-tools;37\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)"
-          if [ -n "$BUILD_TOOLS_PKG" ]; then
-            echo "Instalando ${BUILD_TOOLS_PKG}..."
-            "$SDKMANAGER" --sdk_root="${SDK_DIR}" "$BUILD_TOOLS_PKG" || true
-          fi
-
-          ls -la "${SDK_DIR}/platforms" || true
+          "$SDKMANAGER" --sdk_root="${SDK_DIR}" --install "platform-tools" "platforms;android-37.0"
+          test -s "${SDK_DIR}/platforms/android-37.0/android.jar"
+          echo "Android API 37.0 instalada e validada."
 
       - name: Configurar Java 21 (para compilar Gradle/AGP 9.1)
         uses: actions/setup-java@v4
@@ -95,6 +80,19 @@ jobs:
 
       - name: Garantir permissão de execução no gradlew
         run: chmod +x gradlew
+
+      - name: Configurar Firebase (opcional)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        shell: bash
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            python3 -m json.tool app/google-services.json > /dev/null
+            echo "Configuração Firebase fornecida pelo secret GOOGLE_SERVICES_JSON."
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON não configurado; o APK compilará, mas o Google Sign-In ficará indisponível até adicionar a configuração Firebase."
+          fi
 
       - name: Preparar ou gerar keystore de assinatura (alias upload)
         env:
@@ -179,7 +177,7 @@ jobs:
         run: |
           RAW_APK="app/build/outputs/apk/release/app-release.apk"
           OUT_APK="Kairo-${RELEASE_TAG}.apk"
-          cp "$RAW_APK" "$OUT_APK"
+          test -s "$RAW_APK"\n          cp "$RAW_APK" "$OUT_APK"\n          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"\n          test -x "$APKSIGNER"\n          "$APKSIGNER" verify --verbose "$OUT_APK"
           sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
 
           echo "OUT_APK=${OUT_APK}" >> "$GITHUB_ENV"
